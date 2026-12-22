@@ -379,6 +379,41 @@ jobs:
           print("Added phased VFX silhouettes, angular contact cores, layered sword arcs, elemental shapes and capped visual instances.")
           PY
           node --check /tmp/moba-vfx-refined.js
+      - name: Optimize v0.10 frame pacing without reducing VFX quality
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path("work/history-moba-android-project/app/src/main/assets/index.html")
+          s=p.read_text(encoding="utf-8")
+          def once(old,new,label):
+            global s
+            n=s.count(old)
+            if n!=1: raise SystemExit(f"{label}: expected one match, got {n}")
+            s=s.replace(old,new,1)
+          # Draw only the camera-visible terrain window from the pre-rendered full-size map.
+          once("ctx.save();ctx.drawImage(terrainCache,0,0,W,H);ctx.restore();",
+               "const sx=cameraX/W*terrainCache.width,sy=cameraY/H*terrainCache.height,sw=VIEW_W/W*terrainCache.width,sh=VIEW_H/H*terrainCache.height;ctx.drawImage(terrainCache,sx,sy,sw,sh,cameraX,cameraY,VIEW_W,VIEW_H);",
+               "visible terrain crop")
+          # Cull VFX outside the viewport before save/translate/paths/shadows.
+          once("for(const v of skillVisuals){\n              const t=clamp(v.age/v.life)",
+               "for(const v of skillVisuals){\n              const margin=(v.r||0)*(v.scale||1)+24;if(v.x+margin<cameraX||v.x-margin>cameraX+VIEW_W||v.y+margin<cameraY||v.y-margin>cameraY+VIEW_H)continue;\n              const t=clamp(v.age/v.life)",
+               "offscreen skill VFX culling")
+          # Compact live skill visuals in place; avoid allocating a fresh array every frame.
+          once("skillVisuals.forEach(v=>v.age+=dt);skillVisuals=skillVisuals.filter(v=>v.age<v.life);",
+               "let vfxWrite=0;for(let vfxRead=0;vfxRead<skillVisuals.length;vfxRead++){const v=skillVisuals[vfxRead];v.age+=dt;if(v.age<v.life)skillVisuals[vfxWrite++]=v}skillVisuals.length=vfxWrite;",
+               "in-place VFX lifetime compaction")
+          # Preserve bounded queues while preventing repeated large splice shifts on every spawn.
+          once("if(skillVisuals.length>23)skillVisuals.splice(0,skillVisuals.length-23);",
+               "if(skillVisuals.length>46)skillVisuals.splice(0,skillVisuals.length-46);",
+               "VFX queue headroom")
+          p.write_text(s,encoding="utf-8")
+          m=re.search(r"<script>(.*?)</script>",s,re.S)
+          if not m: raise SystemExit("Game script missing after performance patch")
+          Path("/tmp/moba-perf.js").write_text(m.group(1),encoding="utf-8")
+          print("Enabled camera-window terrain blitting, offscreen skill-VFX culling and in-place VFX lifetime compaction; visual detail and canvas resolution unchanged.")
+          PY
+          node --check /tmp/moba-perf.js
       - name: Validate game JavaScript
         run: |
           python3 - <<'PY'
