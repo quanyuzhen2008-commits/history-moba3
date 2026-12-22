@@ -24,6 +24,7 @@ jobs:
           p = Path("work/history-moba-android-project/app/src/main/assets/index.html")
           s = p.read_text(encoding="utf-8")
           patches = [
+            ("ctx.setTransform(canvas.width/W,canvas.height/H,0,0,0,0);", "ctx.setTransform(canvas.width/W,0,0,canvas.height/H,0,0);"),
             ("let targetFps=60,renderQuality=1080,lastRender=0", "let targetFps=60,renderQuality=720,lastRender=0"),
             ("renderQuality=[480,720,1080].includes(saved.quality)?saved.quality:1080", "renderQuality=[480,720,1080].includes(saved.quality)?saved.quality:720"),
             ("const canvas=document.getElementById('arena'),ctx=canvas.getContext('2d');", "const canvas=document.getElementById('arena'),ctx=canvas.getContext('2d',{alpha:false,desynchronized:true});let terrainCache=null;"),
@@ -125,6 +126,7 @@ jobs:
           print("Replaced old terrain with isolated offscreen five-lane map renderer.")
           PY
           grep -q 'Five visible base platforms' work/history-moba-android-project/app/src/main/assets/index.html
+          grep -q 'ctx.setTransform(canvas.width/W,0,0,canvas.height/H,0,0)' work/history-moba-android-project/app/src/main/assets/index.html
           grep -q 'function drawTerrain()' work/history-moba-android-project/app/src/main/assets/index.html
           grep -q '正在铺设五方战场' work/history-moba-android-project/app/src/main/assets/index.html
           ! grep -q 'roundRect' work/history-moba-android-project/app/src/main/assets/index.html
