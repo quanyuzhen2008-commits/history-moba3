@@ -16,89 +16,118 @@ jobs:
         run: |
           unzip -q moba-v010.zip -d work
           test -f work/history-moba-android-project/app/src/main/assets/index.html
-      - name: Optimize v0.10 rendering, startup and mobile performance
+      - name: Rebuild v0.10 battlefield map with isolated canvas
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import re
           p = Path("work/history-moba-android-project/app/src/main/assets/index.html")
           s = p.read_text(encoding="utf-8")
           patches = [
-            (
-              "let targetFps=60,renderQuality=1080,lastRender=0",
-              "let targetFps=60,renderQuality=720,lastRender=0"
-            ),
-            (
-              "renderQuality=[480,720,1080].includes(saved.quality)?saved.quality:1080",
-              "renderQuality=[480,720,1080].includes(saved.quality)?saved.quality:720"
-            ),
-            (
-              "const canvas=document.getElementById('arena'),ctx=canvas.getContext('2d');",
-              "const canvas=document.getElementById('arena'),ctx=canvas.getContext('2d',{alpha:false,desynchronized:true});let terrainCache=null;"
-            ),
-            (
-              "canvas.height=renderQuality;ctx.setTransform",
-              "canvas.height=renderQuality;terrainCache=null;ctx.setTransform"
-            ),
-            (
-              "if(window.visualViewport)visualViewport.addEventListener('resize',resize);resize();",
-              """if(window.visualViewport)visualViewport.addEventListener('resize',resize);
+            ("let targetFps=60,renderQuality=1080,lastRender=0", "let targetFps=60,renderQuality=720,lastRender=0"),
+            ("renderQuality=[480,720,1080].includes(saved.quality)?saved.quality:1080", "renderQuality=[480,720,1080].includes(saved.quality)?saved.quality:720"),
+            ("const canvas=document.getElementById('arena'),ctx=canvas.getContext('2d');", "const canvas=document.getElementById('arena'),ctx=canvas.getContext('2d',{alpha:false,desynchronized:true});let terrainCache=null;"),
+            ("canvas.height=renderQuality;ctx.setTransform", "canvas.height=renderQuality;terrainCache=null;ctx.setTransform"),
+            ("if(window.visualViewport)visualViewport.addEventListener('resize',resize);resize();", """if(window.visualViewport)visualViewport.addEventListener('resize',resize);
           resize();
           requestAnimationFrame(()=>{resize();requestAnimationFrame(resize)});
-          if(window.ResizeObserver){const canvasSizeObserver=new ResizeObserver(()=>resize());canvasSizeObserver.observe(canvas)}"""
-            ),
-            (
-              "let running=false,paused=false,started=0,last=0,elapsed=0,joy=",
-              "let running=false,paused=false,started=0,last=0,elapsed=0,mapReadyAt=0,joy="
-            ),
-            (
-              "function drawTerrain(){",
-              """function drawTerrain(){
-           // Reuse a static terrain bitmap instead of rebuilding hundreds of details every frame.
-           if(terrainCache&&terrainCache.width===canvas.width&&terrainCache.height===canvas.height){
-             ctx.drawImage(terrainCache,0,0,W,H);return;
-           }"""
-            ),
-            (
-              "\n}\n\nfunction draw(){",
-              """
-           // Cache the completed terrain pass for subsequent frames.
-           terrainCache=document.createElement('canvas');
-           terrainCache.width=canvas.width;terrainCache.height=canvas.height;
-           terrainCache.getContext('2d').drawImage(canvas,0,0);
-          }
-
-          function draw(){"""
-            ),
-            (
-              "const base=renderQuality>=1080?480:renderQuality>=720?320:190;",
-              "const base=renderQuality>=1080?300:renderQuality>=720?190:110;"
-            ),
-            (
-              "started=performance.now();running=true;paused=false;",
-              "started=performance.now();running=false;mapReadyAt=performance.now()+1400;paused=false;"
-            ),
-            (
-              "drawTerrain();ctx.fillStyle='#fff';",
-              """drawTerrain();
-          if(mapReadyAt){ctx.save();ctx.fillStyle='rgba(8,18,30,.82)';ctx.fillRect(W*.5-130,H*.5-28,260,56);ctx.strokeStyle='#75c9df';ctx.lineWidth=2;ctx.strokeRect(W*.5-130,H*.5-28,260,56);ctx.fillStyle='#fff';ctx.font='bold 17px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('正在生成战场地图…',W*.5,H*.5);ctx.restore();}
-          ctx.fillStyle='#fff';"""
-            ),
-            (
-              "function loop(t){requestAnimationFrame(loop);const interval=1000/targetFps;if(t-lastRender+0.5<interval)return;let dt=Math.min(.04,(t-last)/1000||0);last=t;lastRender=t;update(dt);draw()}",
-              "function loop(t){requestAnimationFrame(loop);const interval=1000/targetFps;if(t-lastRender+0.5<interval)return;let dt=Math.min(.04,(t-last)/1000||0);last=t;lastRender=t;if(mapReadyAt&&t>=mapReadyAt){mapReadyAt=0;running=true;say('地图生成完成，五方混战开始！')}update(dt);draw()}"
-            )
+          if(window.ResizeObserver){const canvasSizeObserver=new ResizeObserver(()=>resize());canvasSizeObserver.observe(canvas)}"""),
+            ("let running=false,paused=false,started=0,last=0,elapsed=0,joy=", "let running=false,paused=false,started=0,last=0,elapsed=0,mapReadyAt=0,joy="),
+            ("started=performance.now();running=true;paused=false;", "started=performance.now();running=false;mapReadyAt=performance.now()+1100;paused=false;"),
+            ("function loop(t){requestAnimationFrame(loop);const interval=1000/targetFps;if(t-lastRender+0.5<interval)return;let dt=Math.min(.04,(t-last)/1000||0);last=t;lastRender=t;update(dt);draw()}", "function loop(t){requestAnimationFrame(loop);const interval=1000/targetFps;if(t-lastRender+0.5<interval)return;let dt=Math.min(.04,(t-last)/1000||0);last=t;lastRender=t;if(mapReadyAt&&t>=mapReadyAt){mapReadyAt=0;running=true;say('新战场已就绪，五方混战开始！')}update(dt);draw()}")
           ]
           for old, new in patches:
               if old not in s:
                   raise SystemExit("Patch anchor not found: " + old[:100])
               s = s.replace(old, new, 1)
-          p.write_text(s, encoding="utf-8")
-          print("Applied mobile render cache, 720p default, particle budget, WebView resize and 1.4s map warm-up.")
+          terrain = r"""
+          function drawTerrain(){
+            const cw=canvas.width,ch=canvas.height;
+            if(!terrainCache||terrainCache.width!==cw||terrainCache.height!==ch){
+              const map=document.createElement('canvas');map.width=cw;map.height=ch;
+              const m=map.getContext('2d');
+              const sx=cw/W,sy=ch/H;m.setTransform(sx,0,0,sy,0,0);
+              // Solid, opaque base: the map can never expose a black/transparent canvas.
+              m.fillStyle='#668b4d';m.fillRect(0,0,W,H);
+              // Broad grass zones with restrained variation.
+              for(let i=0;i<260;i++){
+                const x=terrainRand(i+7101)*W,y=terrainRand(i+7301)*H;
+                const rx=8+terrainRand(i+7501)*24,ry=4+terrainRand(i+7701)*12;
+                m.globalAlpha=.10+terrainRand(i+7901)*.12;
+                m.fillStyle=i%3===0?'#b1c879':i%3===1?'#315d3d':'#d2bd79';
+                m.beginPath();m.ellipse(x,y,rx,ry,terrainRand(i+8101)*3.14,0,Math.PI*2);m.fill();
+              }
+              m.globalAlpha=1;
+              const cx=W*.5,cy=H*.5,rad=Math.min(W,H);
+              // Five broad, readable lanes connecting the central plaza to five bases.
+              for(let k=0;k<5;k++){
+                const a=-Math.PI/2+k*Math.PI*2/5;
+                const ex=cx+Math.cos(a)*W*.37,ey=cy+Math.sin(a)*H*.37;
+                const qx=(cx+ex)*.5-Math.sin(a)*rad*.045;
+                const qy=(cy+ey)*.5+Math.cos(a)*rad*.045;
+                m.lineCap='round';m.lineJoin='round';
+                m.strokeStyle='#294633';m.lineWidth=Math.max(54,rad*.105);
+                m.beginPath();m.moveTo(cx,cy);m.quadraticCurveTo(qx,qy,ex,ey);m.stroke();
+                m.strokeStyle='#9b875c';m.lineWidth=Math.max(46,rad*.088);m.stroke();
+                m.strokeStyle='#c4ad79';m.lineWidth=Math.max(34,rad*.064);m.stroke();
+                m.strokeStyle='rgba(76,68,47,.55)';m.lineWidth=2;m.setLineDash([8,12]);m.stroke();m.setLineDash([]);
+                // Shoulder stones, evenly spaced for clear lane edges.
+                for(let j=1;j<12;j++){
+                  const t=j/12,x=cx+(ex-cx)*t,y=cy+(ey-cy)*t;
+                  m.fillStyle=j%2?'#756e51':'#d0bd8b';m.globalAlpha=.65;
+                  m.beginPath();m.arc(x+Math.sin(a)*rad*.047,y-Math.cos(a)*rad*.047,2.8,0,Math.PI*2);m.fill();
+                  m.beginPath();m.arc(x-Math.sin(a)*rad*.047,y+Math.cos(a)*rad*.047,2.8,0,Math.PI*2);m.fill();
+                }
+                m.globalAlpha=1;
+              }
+              // Central neutral plaza.
+              m.fillStyle='#455b43';m.beginPath();m.arc(cx,cy,rad*.105,0,Math.PI*2);m.fill();
+              m.fillStyle='#b8a77b';m.beginPath();m.arc(cx,cy,rad*.087,0,Math.PI*2);m.fill();
+              m.strokeStyle='#e0d0a0';m.lineWidth=3;m.beginPath();m.arc(cx,cy,rad*.078,0,Math.PI*2);m.stroke();
+              m.fillStyle='#6d8057';m.beginPath();m.arc(cx,cy,rad*.055,0,Math.PI*2);m.fill();
+              // Five visible base platforms; unit/building art is drawn above this terrain layer.
+              for(let k=0;k<5;k++){
+                const a=-Math.PI/2+k*Math.PI*2/5,x=cx+Math.cos(a)*W*.37,y=cy+Math.sin(a)*H*.37;
+                const palette=['#e8c75e','#e36c65','#a78bfa','#5dd6c0','#f49b55'];
+                m.fillStyle='#263b32';m.beginPath();m.arc(x,y,rad*.066,0,Math.PI*2);m.fill();
+                m.fillStyle='#b4a77b';m.beginPath();m.arc(x,y,rad*.056,0,Math.PI*2);m.fill();
+                m.strokeStyle=palette[k];m.lineWidth=4;m.beginPath();m.arc(x,y,rad*.059,0,Math.PI*2);m.stroke();
+                m.fillStyle='#596b49';m.beginPath();m.arc(x,y,rad*.039,0,Math.PI*2);m.fill();
+              }
+              // Simple groves placed away from the lanes, using only basic Canvas 2D primitives.
+              const groves=[[.10,.22],[.12,.76],[.88,.22],[.88,.76],[.50,.08],[.50,.92],[.25,.12],[.75,.88],[.25,.88],[.75,.12]];
+              for(let i=0;i<groves.length;i++){
+                const x=W*groves[i][0],y=H*groves[i][1];
+                m.fillStyle='rgba(26,57,37,.42)';m.beginPath();m.ellipse(x+3,y+5,rad*.035,rad*.018,0,0,Math.PI*2);m.fill();
+                for(let j=0;j<5;j++){
+                  const a=j*Math.PI*2/5;
+                  m.fillStyle=['#315f3c','#3f7545','#56854b','#477744','#6c914d'][j];
+                  m.beginPath();m.arc(x+Math.cos(a)*rad*.018,y+Math.sin(a)*rad*.012,rad*.017,0,Math.PI*2);m.fill();
+                }
+              }
+              // Safe edge frame and subtle lighting.
+              m.strokeStyle='rgba(225,220,166,.5)';m.lineWidth=5;m.strokeRect(3,3,W-6,H-6);
+              const shade=m.createRadialGradient(cx,cy,rad*.18,cx,cy,Math.max(W,H)*.78);
+              shade.addColorStop(0,'rgba(0,0,0,0)');shade.addColorStop(1,'rgba(8,20,14,.23)');
+              m.fillStyle=shade;m.fillRect(0,0,W,H);
+              terrainCache=map;
+            }
+            // Draw the independent terrain bitmap onto the live battle canvas.
+            ctx.drawImage(terrainCache,0,0,W,H);
+          }
+          """
+          pattern=r"function drawTerrain\(\)\{.*?\n\}\n\nfunction draw\(\)"
+          s,n=re.subn(pattern,terrain+"\nfunction draw()",s,count=1,flags=re.S)
+          if n!=1: raise SystemExit("Could not replace the complete old terrain renderer.")
+          # A loading panel is drawn over the new map during the short warm-up.
+          s=s.replace("drawTerrain();ctx.fillStyle='#fff';","drawTerrain();\n          if(mapReadyAt){ctx.save();ctx.fillStyle='rgba(16,30,24,.88)';ctx.fillRect(W*.5-118,H*.5-23,236,46);ctx.strokeStyle='#e0d0a0';ctx.lineWidth=2;ctx.strokeRect(W*.5-118,H*.5-23,236,46);ctx.fillStyle='#fff';ctx.font='bold 16px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('正在铺设五方战场…',W*.5,H*.5);ctx.restore();}\n          ctx.fillStyle='#fff';",1)
+          p.write_text(s,encoding="utf-8")
+          print("Replaced old terrain with isolated offscreen five-lane map renderer.")
           PY
-          grep -q 'terrainCache' work/history-moba-android-project/app/src/main/assets/index.html
-          grep -q 'renderQuality=720' work/history-moba-android-project/app/src/main/assets/index.html
-          grep -q 'mapReadyAt=performance.now()+1400' work/history-moba-android-project/app/src/main/assets/index.html
-          grep -q 'canvasSizeObserver' work/history-moba-android-project/app/src/main/assets/index.html
+          grep -q 'Five visible base platforms' work/history-moba-android-project/app/src/main/assets/index.html
+          grep -q 'function drawTerrain()' work/history-moba-android-project/app/src/main/assets/index.html
+          grep -q '正在铺设五方战场' work/history-moba-android-project/app/src/main/assets/index.html
+          ! grep -q 'roundRect' work/history-moba-android-project/app/src/main/assets/index.html
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
