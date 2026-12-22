@@ -132,13 +132,7 @@ jobs:
           if anchor not in s: raise SystemExit("Effect queue insertion anchor missing.")
           s = s.replace(anchor, helper + anchor, 1)
           # Recover the canvas state if an unsupported/invalid draw operation occurs on older WebViews.
-          loop_pattern = r"function loop\(t\)\{.*?draw\(\)\}"
-          def protect_loop(match):
-              body = match.group(0)
-              guarded = "try{draw()}catch(err){try{if(ctx.reset)ctx.reset();ctx.setTransform(canvas.width/VIEW_W,0,0,canvas.height/VIEW_H,0,0);ctx.globalAlpha=1;ctx.shadowBlur=0;ctx.setLineDash([]);ctx.fillStyle='#668b4d';ctx.fillRect(0,0,VIEW_W,VIEW_H);ctx.fillStyle='#fff';ctx.font='bold 18px sans-serif';ctx.textAlign='center';ctx.fillText('战场绘制保护已恢复',VIEW_W/2,VIEW_H/2)}catch(recoveryError){}say('绘制保护已触发：请截图反馈；战斗逻辑已继续。')}"
-              return body.replace("draw()", guarded, 1)
-          s,n = re.subn(loop_pattern, protect_loop, s, count=1, flags=re.S)
-          if n != 1: raise SystemExit("Could not safely wrap the animation loop.")
+          # Do not replace a failed frame with a fake recovery screen. Keep the real renderer visible.
           def replace_once(old,new,label):
               count=s.count(old)
               if count!=1:
@@ -198,6 +192,33 @@ jobs:
           s=replace_once("摧毁任意敌方水晶获胜。","摧毁其余四方的全部水晶才能获胜。","crystal instructions")
           p.write_text(s,encoding="utf-8")
           print("Applied minion combat, smooth VFX, crystal respawns/objectives, balanced AI speed, and 1.6x camera-following world.")
+          # Fix immovable structures: melee knockback is only valid for mobile units.
+          s=replace_once("t.hp-=damage;t.hitFlash=.16;setAnim(t,'hurt',.25);t.x+=Math.cos(a)*7;t.y+=Math.sin(a)*7;","t.hp-=damage;t.hitFlash=.16;if(isHero||isMinion){setAnim(t,'hurt',.25);t.x+=Math.cos(a)*7;t.y+=Math.sin(a)*7;}","structure knockback")
+          # Towers get a moderate durability increase (+22.6%).
+          s=replace_once("hp:620,max:620","hp:760,max:760","tower durability")
+          # Make lane soldiers and summoned minions unmistakable at phone scale.
+          s=replace_once("function draw(){","function drawMinion(m,color,dark,size=7){ctx.save();ctx.shadowBlur=9;ctx.shadowColor=color;ctx.fillStyle=dark;ctx.beginPath();ctx.arc(m.x,m.y,size+2,0,Math.PI*2);ctx.fill();ctx.fillStyle=color;ctx.beginPath();ctx.arc(m.x,m.y,size,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;ctx.strokeStyle='#ffffff';ctx.lineWidth=1.5;ctx.stroke();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(m.x-size*.25,m.y-size*.28,1.5,0,Math.PI*2);ctx.fill();ctx.restore();bar(m.x-size-1,m.y-size-5,(size+1)*2,3,m.hp/m.max,color)}\nfunction draw(){","minion visual helper")
+          s=replace_once("for(const u of laneUnits){circle(u.x,u.y,5,u.color);}","for(const u of laneUnits){drawMinion(u,u.color||'#20e6a8','#12382e',6.5);}","lane unit rendering")
+          s=replace_once("for(const m of minions){circle(m.x,m.y,7,'#f4df83');bar(m.x-7,m.y-12,14,3,m.hp/m.max,'#45e083')}for(const m of enemyMinions){circle(m.x,m.y,7,'#ed8c8c');bar(m.x-7,m.y-12,14,3,m.hp/m.max,'#ff8278')}","for(const m of minions){drawMinion(m,'#35f0b0','#064b39',7.5)}for(const m of enemyMinions){drawMinion(m,'#ff526b','#5a1020',7.5)}","summoned minion rendering")
+          # AI difficulty is selectable and persisted with the other settings.
+          s=replace_once("let gameMode='elimination';","let gameMode='elimination',aiDifficulty='normal';const AI_PROFILES={easy:{speed:.52,damage:.65,cooldown:1.55,smart:0},normal:{speed:.62,damage:.82,cooldown:1.15,smart:1},hard:{speed:.70,damage:1,cooldown:.88,smart:2},elite:{speed:.76,damage:1.12,cooldown:.68,smart:3}};","AI difficulty profiles")
+          s=replace_once("<h3>键盘按键设置</h3>","<h3>人机强度</h3><div class='modebar' id='aiOptions'><button data-ai='easy'>简单</button><button data-ai='normal'>标准</button><button data-ai='hard'>困难</button><button data-ai='elite'>精英</button></div><p class='muted'>强度影响人机移速、伤害、技能频率、目标选择与战术判断。</p><h3>键盘按键设置</h3>","AI difficulty UI")
+          s=replace_once("if(saved.keys)settingsKeys={...settingsKeys,...saved.keys}","if(saved.keys)settingsKeys={...settingsKeys,...saved.keys};if(['easy','normal','hard','elite'].includes(saved.ai))aiDifficulty=saved.ai","AI difficulty load")
+          s=replace_once("atk:h.atk*.72,cd:.3+k*.22","atk:h.atk*.72*AI_PROFILES[aiDifficulty].damage,cd:.3+k*.22","AI damage profile")
+          s=replace_once("let sp=e.slow>0?e.spd*38:e.spd*75;","let sp=(e.slow>0?e.spd*38:e.spd*75)*AI_PROFILES[aiDifficulty].speed;","AI movement profile")
+          s=replace_once("e.aiSkillCd[slot]=Math.max(12,Math.min(32,base*.22));","e.aiSkillCd[slot]=Math.max(9,Math.min(45,base*.22*AI_PROFILES[aiDifficulty].cooldown));","AI skill frequency profile")
+          s=replace_once("let targets=[player,...enemies.filter(q=>q!==e&&q.hp>0)];let t=targets.filter(q=>q.hp>0).sort((a,b)=>dist(e,a)-dist(e,b))[0];","let t=selectAiTarget(e);","AI target selection")
+          s=replace_once("let slot=ready[Math.floor(Math.random()*ready.length)];","let slot=chooseAiSkill(e,t,ready);","AI skill choice")
+          s=replace_once("function update(dt){","function selectAiTarget(e){const units=[player,...enemies.filter(q=>q!==e&&q.hp>0)].filter(q=>q&&q.hp>0);return units.sort((a,b)=>{const sa=dist(e,a)-(1-a.hp/a.max)*58-(a===player?10:0),sb=dist(e,b)-(1-b.hp/b.max)*58-(b===player?10:0);return sa-sb})[0]}\nfunction chooseAiSkill(e,t,ready){if(aiDifficulty==='easy')return ready[0];const p=AI_PROFILES[aiDifficulty],nearby=[player,...enemies.filter(q=>q!==e&&q.hp>0)].filter(q=>q&&q.hp>0&&dist(t,q)<Math.min(W,H)*.16).length;let best=ready[0],bestScore=-1e9;for(const slot of ready){let score=(slot===0?1:0)+(slot===1?.4:0)+(slot===2?.8:0);if(e.hp/e.max<.42&&slot===2)score+=4;if(t.hp/t.max<.32&&slot===1)score+=2.6;if(nearby>=2&&(slot===0||slot===2))score+=2.2;if(dist(e,t)<Math.min(W,H)*.12&&slot===0)score+=.8;if(p.smart>=3&&slot===2&&e.hp/e.max<.65)score+=1.4;if(score>bestScore){bestScore=score;best=slot}}return best}\nfunction update(dt){","AI tactical decision helpers")
+          s=replace_once("function saveSettings(){try{localStorage.setItem('mobaSettings',JSON.stringify({fps:targetFps,quality:renderQuality,keys:settingsKeys}))}catch(e){}}","function saveSettings(){try{localStorage.setItem('mobaSettings',JSON.stringify({fps:targetFps,quality:renderQuality,keys:settingsKeys,ai:aiDifficulty}))}catch(e){}}","AI setting persistence")
+          s=replace_once("function refreshSettings(){document.querySelectorAll('[data-fps]').forEach(b=>b.classList.toggle('selected',Number(b.dataset.fps)===targetFps));document.querySelectorAll('[data-quality]').forEach(b=>b.classList.toggle('selected',Number(b.dataset.quality)===renderQuality));","function refreshSettings(){document.querySelectorAll('[data-fps]').forEach(b=>b.classList.toggle('selected',Number(b.dataset.fps)===targetFps));document.querySelectorAll('[data-quality]').forEach(b=>b.classList.toggle('selected',Number(b.dataset.quality)===renderQuality));document.querySelectorAll('[data-ai]').forEach(b=>b.classList.toggle('selected',b.dataset.ai===aiDifficulty));","AI setting selection")
+          s=replace_once("$('settingsBtn').onclick=()=>{$('settings').classList.remove('hidden');refreshSettings()};","document.querySelectorAll('[data-ai]').forEach(b=>b.onclick=()=>{aiDifficulty=b.dataset.ai;saveSettings();refreshSettings();say('人机强度已设置为 '+({easy:'简单',normal:'标准',hard:'困难',elite:'精英'}[aiDifficulty]))});\n$('settingsBtn').onclick=()=>{$('settings').classList.remove('hidden');refreshSettings()};","AI setting handlers")
+          # Reduce costly overdraw while keeping impact effects visible.
+          s=replace_once("const base=renderQuality>=1080?480:renderQuality>=720?320:190;","const base=renderQuality>=1080?300:renderQuality>=720?220:140;","particle budget")
+          s=replace_once("const cap=240;","const cap=160;","effect budget")
+          s=replace_once("ctx.shadowBlur=24;ctx.shadowColor=e.color;","ctx.shadowBlur=14;ctx.shadowColor=e.color;","effect shadow cost")
+          # Draw only the visible camera window from the cached large map, not the entire 1.6x world each frame.
+          s=replace_once("ctx.save();ctx.drawImage(terrainCache,0,0,W,H);ctx.restore();","const sx=terrainCache.width/W,sy=terrainCache.height/H;ctx.save();ctx.drawImage(terrainCache,cameraX*sx,cameraY*sy,VIEW_W*sx,VIEW_H*sy,cameraX,cameraY,VIEW_W,VIEW_H);ctx.restore();","terrain viewport crop")
           p.write_text(s,encoding="utf-8")
           p.write_text(s,encoding="utf-8")
           print("Replaced old terrain with isolated offscreen five-lane map renderer.")
@@ -216,6 +237,13 @@ jobs:
             "crystal victory": "function checkCrystalResult" in src,
             "large world": "MAP_SCALE=1.6" in src,
             "player respawn": "respawnTimer=4+(player.deaths-1)*3" in src,
+            "no draw recovery overlay": "战场绘制保护已恢复" not in src and "绘制保护已触发" not in src,
+            "fixed structures": "if(isHero||isMinion){setAnim(t,'hurt',.25)" in src,
+            "tower durability": "hp:760,max:760" in src,
+            "AI difficulty controls": "data-ai='elite'" in src,
+            "AI target logic": "function selectAiTarget(e)" in src,
+            "AI skill logic": "function chooseAiSkill(e,t,ready)" in src,
+            "visible minions": "function drawMinion(m,color,dark,size=7)" in src,
           }
           for name,ok in checks.items(): print(("OK " if ok else "FAIL ")+name)
           if not all(checks.values()): raise SystemExit("One or more game source checks failed.")
