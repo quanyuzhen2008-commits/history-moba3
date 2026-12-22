@@ -391,10 +391,14 @@ jobs:
             n=s.count(old)
             if n!=1: raise SystemExit(f"{label}: expected one match, got {n}")
             s=s.replace(old,new,1)
-          # Draw only the camera-visible terrain window from the pre-rendered full-size map.
-          once("ctx.save();ctx.drawImage(terrainCache,0,0,W,H);ctx.restore();",
-               "const sx=cameraX/W*terrainCache.width,sy=cameraY/H*terrainCache.height,sw=VIEW_W/W*terrainCache.width,sh=VIEW_H/H*terrainCache.height;ctx.drawImage(terrainCache,sx,sy,sw,sh,cameraX,cameraY,VIEW_W,VIEW_H);",
-               "visible terrain crop")
+          # The previous map step already crops the cached 1.6x terrain to the camera window.
+          if "ctx.drawImage(terrainCache,cameraX*sx,cameraY*sy,VIEW_W*sx,VIEW_H*sy,cameraX,cameraY,VIEW_W,VIEW_H)" not in s:
+            raise SystemExit("Expected camera-window terrain renderer was not found.")
+          print("Confirmed camera-window terrain blitting; no full-world bitmap redraw.")
+          # Reduce Canvas state-stack churn inside the detailed VFX path renderer.
+          once("const strokePath=(pts,color,width,alpha=1)=>{ctx.save();ctx.globalAlpha*=alpha;ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<pts.length;i++)ctx.lineTo(pts[i][0],pts[i][1]);ctx.stroke();ctx.restore()};",
+               "const strokePath=(pts,color,width,alpha=1)=>{const baseAlpha=ctx.globalAlpha;ctx.globalAlpha=baseAlpha*alpha;ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<pts.length;i++)ctx.lineTo(pts[i][0],pts[i][1]);ctx.stroke();ctx.globalAlpha=baseAlpha};",
+               "VFX path state stack reduction")
           # Cull VFX outside the viewport before save/translate/paths/shadows.
           once("for(const v of skillVisuals){\n              const t=clamp(v.age/v.life)",
                "for(const v of skillVisuals){\n              const margin=(v.r||0)*(v.scale||1)+24;if(v.x+margin<cameraX||v.x-margin>cameraX+VIEW_W||v.y+margin<cameraY||v.y-margin>cameraY+VIEW_H)continue;\n              const t=clamp(v.age/v.life)",
