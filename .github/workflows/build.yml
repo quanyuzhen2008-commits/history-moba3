@@ -132,10 +132,13 @@ jobs:
           if anchor not in s: raise SystemExit("Effect queue insertion anchor missing.")
           s = s.replace(anchor, helper + anchor, 1)
           # Recover the canvas state if an unsupported/invalid draw operation occurs on older WebViews.
-          old_loop = "function loop(t){requestAnimationFrame(loop);const interval=1000/targetFps;if(t-lastRender+0.5<interval)return;let dt=Math.min(.04,(t-last)/1000||0);last=t;lastRender=t;update(dt);draw()}"
-          new_loop = """function loop(t){requestAnimationFrame(loop);const interval=1000/targetFps;if(t-lastRender+0.5<interval)return;let dt=Math.min(.04,(t-last)/1000||0);last=t;lastRender=t;update(dt);try{draw()}catch(err){try{if(ctx.reset)ctx.reset();ctx.setTransform(canvas.width/W,0,0,canvas.height/H,0,0);ctx.globalAlpha=1;ctx.shadowBlur=0;ctx.setLineDash([]);ctx.fillStyle='#668b4d';ctx.fillRect(0,0,W,H);ctx.fillStyle='#fff';ctx.font='bold 18px sans-serif';ctx.textAlign='center';ctx.fillText('战场绘制保护已恢复',W/2,H/2)}catch(recoveryError){}say('绘制保护已触发：请截图反馈；战斗逻辑已继续。')}}"""
-          if old_loop not in s: raise SystemExit("Main loop anchor missing.")
-          s = s.replace(old_loop,new_loop,1)
+          loop_pattern = r"function loop\\(t\\)\\{.*?draw\\(\\)\\}"
+          def protect_loop(match):
+              body = match.group(0)
+              guarded = "try{draw()}catch(err){try{if(ctx.reset)ctx.reset();ctx.setTransform(canvas.width/W,0,0,canvas.height/H,0,0);ctx.globalAlpha=1;ctx.shadowBlur=0;ctx.setLineDash([]);ctx.fillStyle='#668b4d';ctx.fillRect(0,0,W,H);ctx.fillStyle='#fff';ctx.font='bold 18px sans-serif';ctx.textAlign='center';ctx.fillText('战场绘制保护已恢复',W/2,H/2)}catch(recoveryError){}say('绘制保护已触发：请截图反馈；战斗逻辑已继续。')}"
+              return body.replace("draw()", guarded, 1)
+          s,n = re.subn(loop_pattern, protect_loop, s, count=1, flags=re.S)
+          if n != 1: raise SystemExit("Could not safely wrap the animation loop.")
           p.write_text(s,encoding="utf-8")
           p.write_text(s,encoding="utf-8")
           print("Replaced old terrain with isolated offscreen five-lane map renderer.")
