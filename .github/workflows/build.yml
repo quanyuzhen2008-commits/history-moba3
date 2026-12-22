@@ -16,25 +16,49 @@ jobs:
         run: |
           unzip -q moba-v010.zip -d work
           test -f work/history-moba-android-project/app/src/main/assets/index.html
-      - name: Fix Android WebView canvas sizing
+      - name: Fix Android canvas startup and add short map warm-up
         run: |
           python3 - <<'PY'
           from pathlib import Path
           p = Path("work/history-moba-android-project/app/src/main/assets/index.html")
           s = p.read_text(encoding="utf-8")
-          old = "if(window.visualViewport)visualViewport.addEventListener('resize',resize);resize();"
-          new = """if(window.visualViewport)visualViewport.addEventListener('resize',resize);
-          // Android WebView may report a temporary 1px canvas size during first layout.
-          // Recalculate after layout and whenever the canvas box actually changes.
+          patches = [
+            (
+              "if(window.visualViewport)visualViewport.addEventListener('resize',resize);resize();",
+              """if(window.visualViewport)visualViewport.addEventListener('resize',resize);
+          // Let Android WebView finish its first layout before the battle begins.
           resize();
           requestAnimationFrame(()=>{resize();requestAnimationFrame(resize)});
           if(window.ResizeObserver){const canvasSizeObserver=new ResizeObserver(()=>resize());canvasSizeObserver.observe(canvas)}"""
-          if old not in s:
-              raise SystemExit("Expected canvas resize anchor not found; refusing to build an unpatched APK.")
-          s = s.replace(old, new, 1)
+            ),
+            (
+              "let running=false,paused=false,started=0,last=0,elapsed=0,joy=",
+              "let running=false,paused=false,started=0,last=0,elapsed=0,mapReadyAt=0,joy="
+            ),
+            (
+              "started=performance.now();running=true;paused=false;",
+              "started=performance.now();running=false;mapReadyAt=performance.now()+1400;paused=false;"
+            ),
+            (
+              "drawTerrain();ctx.fillStyle='#fff';",
+              """drawTerrain();
+          if(mapReadyAt){ctx.save();ctx.fillStyle='rgba(8,18,30,.78)';ctx.fillRect(W*.5-125, H*.5-28, 250, 56);ctx.strokeStyle='#75c9df';ctx.lineWidth=2;ctx.strokeRect(W*.5-125, H*.5-28, 250, 56);ctx.fillStyle='#fff';ctx.font='bold 17px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('正在生成战场地图…',W*.5,H*.5);ctx.restore();}
+          ctx.fillStyle='#fff';"""
+            ),
+            (
+              "function loop(t){requestAnimationFrame(loop);const interval=1000/targetFps;if(t-lastRender+0.5<interval)return;let dt=Math.min(.04,(t-last)/1000||0);last=t;lastRender=t;update(dt);draw()}",
+              "function loop(t){requestAnimationFrame(loop);const interval=1000/targetFps;if(t-lastRender+0.5<interval)return;let dt=Math.min(.04,(t-last)/1000||0);last=t;lastRender=t;if(mapReadyAt&&t>=mapReadyAt){mapReadyAt=0;running=true;say('地图生成完成，五方混战开始！')}update(dt);draw()}"
+            )
+          ]
+          for old, new in patches:
+              if old not in s:
+                  raise SystemExit("Patch anchor not found: " + old[:90])
+              s = s.replace(old, new, 1)
           p.write_text(s, encoding="utf-8")
-          print("Canvas resize patch applied.")
+          print("Applied canvas resize, 1.4s map warm-up, loading overlay, and delayed battle start.")
           PY
+          grep -q 'mapReadyAt=performance.now()+1400' work/history-moba-android-project/app/src/main/assets/index.html
+          grep -q '正在生成战场地图' work/history-moba-android-project/app/src/main/assets/index.html
           grep -q 'canvasSizeObserver' work/history-moba-android-project/app/src/main/assets/index.html
       - name: Set up JDK 17
         uses: actions/setup-java@v4
