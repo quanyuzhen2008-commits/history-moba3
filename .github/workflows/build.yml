@@ -128,7 +128,7 @@ jobs:
           # Bound the shared combat VFX queue. All player and AI hits use this same path.
           s = s.replace("effects.push(", "pushEffect(")
           anchor = "function particleLimit(){"
-          helper = "function pushEffect(e){const cap=240;if(effects.length>=cap)effects.splice(0,effects.length-cap+1);effects.push(e)}\\n"
+          helper = "function pushEffect(e){const cap=240;if(effects.length>=cap)effects.splice(0,effects.length-cap+1);effects.push(e)}\n"
           if anchor not in s: raise SystemExit("Effect queue insertion anchor missing.")
           s = s.replace(anchor, helper + anchor, 1)
           # Recover the canvas state if an unsupported/invalid draw operation occurs on older WebViews.
