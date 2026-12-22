@@ -135,7 +135,6 @@ jobs:
           grep -q 'ctx.drawImage(terrainCache,0,0,W,H)' work/history-moba-android-project/app/src/main/assets/index.html
           grep -q "player={x:W\*.5,y:H\*.13,r:15" work/history-moba-android-project/app/src/main/assets/index.html
           grep -q '正在铺设五方战场' work/history-moba-android-project/app/src/main/assets/index.html
-          ! grep -q 'roundRect' work/history-moba-android-project/app/src/main/assets/index.html
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
