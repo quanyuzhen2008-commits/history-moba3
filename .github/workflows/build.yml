@@ -400,8 +400,8 @@ jobs:
                "const strokePath=(pts,color,width,alpha=1)=>{const baseAlpha=ctx.globalAlpha;ctx.globalAlpha=baseAlpha*alpha;ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<pts.length;i++)ctx.lineTo(pts[i][0],pts[i][1]);ctx.stroke();ctx.globalAlpha=baseAlpha};",
                "VFX path state stack reduction")
           # Cull VFX outside the viewport before save/translate/paths/shadows.
-          once("for(const v of skillVisuals){\n              const t=clamp(v.age/v.life)",
-               "for(const v of skillVisuals){\n              const margin=(v.r||0)*(v.scale||1)+24;if(v.x+margin<cameraX||v.x-margin>cameraX+VIEW_W||v.y+margin<cameraY||v.y-margin>cameraY+VIEW_H)continue;\n              const t=clamp(v.age/v.life)",
+          once("const t=clamp(v.age/v.life),wind=clamp(v.age/.13),impact=clamp((v.age-.105)/.22),fade=clamp((1-t)*3.1),scale=v.scale||1,r=v.r*scale*(.72+impact*.43),c=v.color,w=v.white||'#fff';",
+               "const margin=(v.r||0)*(v.scale||1)+24;if(v.x+margin<cameraX||v.x-margin>cameraX+VIEW_W||v.y+margin<cameraY||v.y-margin>cameraY+VIEW_H)continue;const t=clamp(v.age/v.life),wind=clamp(v.age/.13),impact=clamp((v.age-.105)/.22),fade=clamp((1-t)*3.1),scale=v.scale||1,r=v.r*scale*(.72+impact*.43),c=v.color,w=v.white||'#fff';",
                "offscreen skill VFX culling")
           # Compact live skill visuals in place; avoid allocating a fresh array every frame.
           once("skillVisuals.forEach(v=>v.age+=dt);skillVisuals=skillVisuals.filter(v=>v.age<v.life);",
