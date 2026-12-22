@@ -16,6 +16,26 @@ jobs:
         run: |
           unzip -q moba-v010.zip -d work
           test -f work/history-moba-android-project/app/src/main/assets/index.html
+      - name: Fix Android WebView canvas sizing
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("work/history-moba-android-project/app/src/main/assets/index.html")
+          s = p.read_text(encoding="utf-8")
+          old = "if(window.visualViewport)visualViewport.addEventListener('resize',resize);resize();"
+          new = """if(window.visualViewport)visualViewport.addEventListener('resize',resize);
+          // Android WebView may report a temporary 1px canvas size during first layout.
+          // Recalculate after layout and whenever the canvas box actually changes.
+          resize();
+          requestAnimationFrame(()=>{resize();requestAnimationFrame(resize)});
+          if(window.ResizeObserver){const canvasSizeObserver=new ResizeObserver(()=>resize());canvasSizeObserver.observe(canvas)}"""
+          if old not in s:
+              raise SystemExit("Expected canvas resize anchor not found; refusing to build an unpatched APK.")
+          s = s.replace(old, new, 1)
+          p.write_text(s, encoding="utf-8")
+          print("Canvas resize patch applied.")
+          PY
+          grep -q 'canvasSizeObserver' work/history-moba-android-project/app/src/main/assets/index.html
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
