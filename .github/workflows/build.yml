@@ -298,6 +298,87 @@ jobs:
           for name,ok in checks.items(): print(("OK " if ok else "FAIL ")+name)
           if not all(checks.values()): raise SystemExit("One or more game source checks failed.")
           PY
+      - name: Upgrade skill VFX animation and impact silhouettes
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path("work/history-moba-android-project/app/src/main/assets/index.html")
+          s=p.read_text(encoding="utf-8")
+          code=r'''
+          // v0.10 VFX refinement: authored silhouettes with wind-up, impact and fade phases.
+          function heroSkillVfx(h,n,x,y,rad,angle=0){
+            const pal=heroVfxColors[h]||heroVfxColors[0],color=pal[n%3]||'#8bd5ff',light=pal[2]||'#fff4d0';
+            const kinds=[['poison','toxicWave','poison'],['sigil','radiantBeam','sigil'],['frost','lightning','frost'],['flame','fireburst','meteor'],['stone','collapse','stone'],['medal','barrage','fireburst'],['banner','shockline','banner'],['dash','bladeStorm','goldenBurst']];
+            const kind=(kinds[h]||kinds[0])[n]||'blade',scale=Math.max(.68,Math.min(2.15,rad/108));
+            if(skillVisuals.length>23)skillVisuals.splice(0,skillVisuals.length-23);
+            skillVisuals.push({x,y,r:rad,kind,color,white:light,angle,age:0,life:n===2?1.32:.94,scale,seed:(h+3)*29+n*17});
+            if(n===2)skillVisuals.push({x:x-Math.cos(angle)*rad*.32,y:y-Math.sin(angle)*rad*.32,r:rad*.66,kind:h===3?'flame':'blade',color:light,white:color,angle,age:0,life:.78,scale:scale*.86,seed:h*13+5});
+            shake=Math.min(20,shake+(n===2?7:3.5));
+            hitFlash=Math.max(hitFlash,n===2?.105:.045);
+          }
+          function drawSkillVisuals(){
+            const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
+            const poly=(pts,fill,stroke,line=1.4)=>{ctx.beginPath();ctx.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<pts.length;i++)ctx.lineTo(pts[i][0],pts[i][1]);ctx.closePath();if(fill){ctx.fillStyle=fill;ctx.fill()}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=line;ctx.stroke()}};
+            const strokePath=(pts,color,width,alpha=1)=>{ctx.save();ctx.globalAlpha*=alpha;ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<pts.length;i++)ctx.lineTo(pts[i][0],pts[i][1]);ctx.stroke();ctx.restore()};
+            for(const v of skillVisuals){
+              const t=clamp(v.age/v.life),wind=clamp(v.age/.13),impact=clamp((v.age-.105)/.22),fade=clamp((1-t)*3.1),scale=v.scale||1,r=v.r*scale*(.72+impact*.43),c=v.color,w=v.white||'#fff';
+              ctx.save();ctx.translate(v.x,v.y);ctx.rotate(v.angle||0);ctx.globalAlpha=fade;ctx.lineCap='round';ctx.lineJoin='round';ctx.globalCompositeOperation='lighter';ctx.shadowColor=c;ctx.shadowBlur=Math.min(22,7+scale*5);
+              if(v.kind==='blade'||v.kind==='bladeStorm'||v.kind==='dash'){
+                const count=v.kind==='bladeStorm'?4:3;
+                for(let k=0;k<count;k++){const off=(k-(count-1)/2)*r*.13,tail=-r*(.82+wind*.12),tip=r*(.88+impact*.14);
+                  ctx.beginPath();ctx.moveTo(tail,-r*.2+off);ctx.quadraticCurveTo(-r*.08,-r*(.78+wind*.12)+off,tip,-r*.08+off);ctx.quadraticCurveTo(r*.22,-r*.02+off,tail,-r*.2+off);ctx.fillStyle=k%2?c:w;ctx.globalAlpha=fade*(k===1?.95:.56);ctx.fill();
+                  strokePath([[tail*.72,-r*.2+off],[r*.02,-r*.52+off],[tip*.82,-r*.1+off]],'#ffffff',Math.max(1,2*scale),.85);
+                }
+                ctx.globalAlpha=fade*.55;strokePath([[-r*.72,r*.25],[-r*.18,r*.05],[r*.48,r*.12],[r*.88,r*.02]],c,Math.max(2,4*scale));
+              }else if(v.kind==='flame'||v.kind==='fireburst'||v.kind==='meteor'){
+                const count=v.kind==='meteor'?5:7;
+                for(let k=0;k<count;k++){const xx=(k-(count-1)/2)*r*.18,ht=r*(.62+(k%3)*.16)*(1-t*.2),sway=Math.sin(v.age*8+k)*r*.035;
+                  poly([[xx-r*.09,r*.3],[xx-r*.28,r*.02],[xx-r*.08,-ht*.48+sway],[xx+r*.04,-ht],[xx+r*.23,-ht*.48-sway],[xx+r*.18,r*.06],[xx+r*.09,r*.3]],k%2?c:w,w,1);
+                }
+                if(v.kind==='meteor'){strokePath([[-r*.9,r*.62],[-r*.52,r*.25],[-r*.1,-r*.18],[r*.62,-r*.82]],c,Math.max(4,8*scale),.8);strokePath([[-r*.65,r*.5],[-r*.28,r*.16],[r*.25,-r*.48]],w,Math.max(1.5,3*scale),.9)}
+                else{strokePath([[-r*.5,r*.26],[-r*.2,-r*.05],[r*.1,r*.15],[r*.46,-r*.28]],w,Math.max(1,2.2*scale),.7)}
+              }else if(v.kind==='lightning'||v.kind==='radiantBeam'){
+                for(let k=0;k<3;k++){const yy=(k-1)*r*.24,shift=Math.sin(v.age*18+k)*r*.035;strokePath([[-r*.9,yy],[ -r*.48,yy-r*.14],[ -r*.22,yy+r*.07+shift],[r*.04,yy-r*.34],[r*.28,yy+r*.05],[r*.52,yy-r*.12],[r*.88,yy-r*.02]],k===1?w:c,(k===1?4:2)*scale,.9)}
+                for(let k=0;k<4;k++){const xx=-r*.12+k*r*.09;strokePath([[xx,0],[xx-r*.2,r*.2],[xx+r*.04,r*.38]],w,1.4*scale,.75)}
+              }else if(v.kind==='frost'){
+                for(let k=0;k<9;k++){const a=k*Math.PI*2/9+v.age*.32,dist=r*(.32+impact*.34),xx=Math.cos(a)*dist,yy=Math.sin(a)*dist;ctx.save();ctx.translate(xx,yy);ctx.rotate(a);poly([[0,-r*.28],[r*.11,-r*.04],[r*.045,r*.28],[-r*.06,r*.12],[-r*.12,-r*.08]],k%2?c:w,w,1.2);ctx.restore()}
+                strokePath([[-r*.4,r*.12],[-r*.12,-r*.05],[r*.1,r*.1],[r*.42,-r*.2]],w,1.7,.85);
+              }else if(v.kind==='poison'||v.kind==='toxicWave'){
+                for(let k=0;k<7;k++){const a=k*Math.PI*2/7,rr=r*(.24+.13*Math.sin(v.age*5+k)),xx=Math.cos(a)*rr,yy=Math.sin(a)*rr*.7;
+                  ctx.beginPath();ctx.moveTo(xx-r*.13,yy+r*.12);ctx.bezierCurveTo(xx-r*.34,yy-r*.1,xx-r*.08,yy-r*.44,xx+r*.08,yy-r*.22);ctx.bezierCurveTo(xx+r*.34,yy-r*.38,xx+r*.3,yy+r*.1,xx+r*.12,yy+r*.22);ctx.closePath();ctx.fillStyle=c;ctx.globalAlpha=fade*.55;ctx.fill();ctx.globalAlpha=fade;strokePath([[xx-r*.08,yy+r*.1],[xx-r*.16,yy-r*.16],[xx+r*.06,yy-r*.32]],w,1,.5);
+                }
+                for(let k=0;k<4;k++){const xx=(k-1.5)*r*.28;strokePath([[xx,r*.24],[xx-r*.1,r*.02],[xx+r*.12,-r*.2],[xx,-r*(.46+impact*.2)]],c,3*scale,.75)}
+              }else if(v.kind==='sigil'||v.kind==='goldenBurst'){
+                ctx.rotate(v.age*(v.kind==='sigil'?.85:1.55));const points=[];for(let k=0;k<12;k++){const a=k*Math.PI/6-Math.PI/2,rr=r*(k%2?.58:1);points.push([Math.cos(a)*rr,Math.sin(a)*rr])}poly(points,null,c,2.7*scale);
+                for(let k=0;k<4;k++){ctx.rotate(Math.PI/2);strokePath([[-r*.46,0],[0,-r*.19],[r*.46,0],[0,r*.19],[-r*.46,0]],w,1.6*scale,.95)}
+                strokePath([[-r*.62,0],[-r*.25,-r*.12],[0,r*.18],[r*.25,-r*.12],[r*.62,0]],c,2.4*scale,.95);
+              }else if(v.kind==='stone'||v.kind==='collapse'){
+                for(let k=0;k<5;k++){const xx=(k-2)*r*.27,hh=r*(.52+(k%3)*.17)*(1-t*.12),skew=(k%2?1:-1)*r*.06;poly([[xx-r*.12,r*.36],[xx-r*.1,-hh*.55],[xx+skew,-hh],[xx+r*.15,-hh*.68],[xx+r*.16,r*.36]],k%2?c:w,w,1.2)}
+                strokePath([[-r*.9,r*.4],[-r*.48,r*.27],[-r*.2,r*.5],[r*.12,r*.22],[r*.38,r*.42],[r*.88,r*.3]],c,3.2*scale,.9);
+                for(let k=0;k<3;k++)strokePath([[(k-1)*r*.3,r*.32],[(k-1)*r*.25,r*.55],[(k-1)*r*.1,r*.7]],w,1.3,.7);
+              }else{
+                for(let k=0;k<7;k++){const xx=(k-3)*r*.22,yy=Math.sin(v.age*5+k)*r*.1;poly([[xx,yy-r*.44],[xx+r*.08,yy-r*.12],[xx+r*.24,yy+r*.18],[xx,yy+r*.1],[xx-r*.18,yy+r*.25]],k%2?w:c,w,1)}
+                strokePath([[-r*.86,r*.48],[-r*.4,r*.32],[-r*.12,r*.48],[r*.18,r*.27],[r*.86,r*.43]],c,3*scale,.9);
+              }
+              // A short, bright contact core is deliberately angular rather than a circular ring.
+              if(v.age<.22){ctx.globalAlpha=fade*(1-v.age/.22)*.8;poly([[-r*.12,0],[0,-r*.2],[r*.12,0],[0,r*.2]],w,c,1.2)}
+              ctx.restore();
+            }
+          }
+          '''
+          idx=s.rfind("</script>")
+          if idx<0: raise SystemExit("Game script closing tag not found")
+          if "v0.10 VFX refinement: authored silhouettes" in s: raise SystemExit("VFX refinement already present")
+          s=s[:idx]+code+"\n"+s[idx:]
+          p.write_text(s,encoding="utf-8")
+          # Verify the intended overrides are inside the game script and syntax is valid.
+          m=re.search(r"<script>(.*?)</script>",s,re.S)
+          if not m: raise SystemExit("Game script missing after patch")
+          Path("/tmp/moba-vfx-refined.js").write_text(m.group(1),encoding="utf-8")
+          print("Added phased VFX silhouettes, angular contact cores, layered sword arcs, elemental shapes and capped visual instances.")
+          PY
+          node --check /tmp/moba-vfx-refined.js
       - name: Validate game JavaScript
         run: |
           python3 - <<'PY'
