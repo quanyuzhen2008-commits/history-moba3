@@ -132,7 +132,7 @@ jobs:
           if anchor not in s: raise SystemExit("Effect queue insertion anchor missing.")
           s = s.replace(anchor, helper + anchor, 1)
           # Recover the canvas state if an unsupported/invalid draw operation occurs on older WebViews.
-          loop_pattern = r"function loop\\(t\\)\\{.*?draw\\(\\)\\}"
+          loop_pattern = r"function loop\(t\)\{.*?draw\(\)\}"
           def protect_loop(match):
               body = match.group(0)
               guarded = "try{draw()}catch(err){try{if(ctx.reset)ctx.reset();ctx.setTransform(canvas.width/W,0,0,canvas.height/H,0,0);ctx.globalAlpha=1;ctx.shadowBlur=0;ctx.setLineDash([]);ctx.fillStyle='#668b4d';ctx.fillRect(0,0,W,H);ctx.fillStyle='#fff';ctx.font='bold 18px sans-serif';ctx.textAlign='center';ctx.fillText('战场绘制保护已恢复',W/2,H/2)}catch(recoveryError){}say('绘制保护已触发：请截图反馈；战斗逻辑已继续。')}"
