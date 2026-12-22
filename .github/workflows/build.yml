@@ -29,8 +29,8 @@ jobs:
             ("renderQuality=[480,720,1080].includes(saved.quality)?saved.quality:1080", "renderQuality=[480,720,1080,1440].includes(saved.quality)?saved.quality:1440"),
             ("const canvas=document.getElementById('arena'),ctx=canvas.getContext('2d');", "const canvas=document.getElementById('arena'),ctx=canvas.getContext('2d',{alpha:false});let terrainCache=null;"),
             ("canvas.height=renderQuality;ctx.setTransform", "canvas.height=renderQuality;terrainCache=null;ctx.setTransform"),
-            ("player={x:W*.5,y:H*.30,r:15", "player={x:W*.5,y:H*.22,r:15"),
-            ("const slots=[{x:W*.76,y:H*.22},{x:W*.78,y:H*.50},{x:W*.76,y:H*.78},{x:W*.48,y:H*.12}]", "const slots=Array.from({length:4},(_,k)=>{const a=-Math.PI/2+(k+1)*Math.PI*2/5;return{x:W*(.5+.28*Math.cos(a)),y:H*(.5+.28*Math.sin(a))}})"),
+            ("player={x:W*.5,y:H*.30,r:15", "player={x:W*.5,y:H*.13,r:15"),
+            ("const slots=[{x:W*.76,y:H*.22},{x:W*.78,y:H*.50},{x:W*.76,y:H*.78},{x:W*.48,y:H*.12}]", "const slots=Array.from({length:4},(_,k)=>{const a=-Math.PI/2+(k+1)*Math.PI*2/5;return{x:W*(.5+.37*Math.cos(a)),y:H*(.5+.37*Math.sin(a))}})"),
             ("$('settingsBtn').onclick=()=>{$('settings').classList.remove('hidden');refreshSettings()};$('closeSettings').onclick=()=>$('settings').classList.add('hidden');", "$('settingsBtn').onclick=()=>{$('settings').classList.remove('hidden');refreshSettings();terrainCache=null;resize()};$('closeSettings').onclick=()=>{$('settings').classList.add('hidden');terrainCache=null;resize()};"),
             ("if(window.visualViewport)visualViewport.addEventListener('resize',resize);resize();", """if(window.visualViewport)visualViewport.addEventListener('resize',resize);
           resize();
@@ -129,6 +129,7 @@ jobs:
           print("Replaced old terrain with isolated offscreen five-lane map renderer.")
           PY
           grep -q 'Five visible base platforms' work/history-moba-android-project/app/src/main/assets/index.html
+          grep -q 'return{x:W*(.5+.37*Math.cos(a)),y:H*(.5+.37*Math.sin(a))}' work/history-moba-android-project/app/src/main/assets/index.html
           grep -q 'ctx.setTransform(canvas.width/W,0,0,canvas.height/H,0,0)' work/history-moba-android-project/app/src/main/assets/index.html
           grep -q 'function drawTerrain()' work/history-moba-android-project/app/src/main/assets/index.html
           grep -q 'ctx.drawImage(terrainCache,0,0,W,H)' work/history-moba-android-project/app/src/main/assets/index.html
