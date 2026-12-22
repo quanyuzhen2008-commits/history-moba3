@@ -47,10 +47,10 @@ jobs:
           terrain = r"""
           function drawTerrain(){
             const cw=canvas.width,ch=canvas.height;
-            if(!terrainCache||terrainCache.width!==cw||terrainCache.height!==ch){
-              const map=document.createElement('canvas');map.width=cw;map.height=ch;
+            if(!terrainCache||terrainCache.width!==Math.round(cw*MAP_SCALE)||terrainCache.height!==Math.round(ch*MAP_SCALE)){
+              const map=document.createElement('canvas');map.width=Math.round(cw*MAP_SCALE);map.height=Math.round(ch*MAP_SCALE);
               const m=map.getContext('2d');
-              const sx=cw/W,sy=ch/H;m.setTransform(sx,0,0,sy,0,0);
+              const sx=map.width/W,sy=map.height/H;m.setTransform(sx,0,0,sy,0,0);
               // Solid, opaque base: the map can never expose a black/transparent canvas.
               m.fillStyle='#668b4d';m.fillRect(0,0,W,H);
               // Broad grass zones with restrained variation.
@@ -139,6 +139,65 @@ jobs:
               return body.replace("draw()", guarded, 1)
           s,n = re.subn(loop_pattern, protect_loop, s, count=1, flags=re.S)
           if n != 1: raise SystemExit("Could not safely wrap the animation loop.")
+          def replace_once(old,new,label):
+              count=s.count(old)
+              if count!=1:
+                  raise SystemExit(f"{label}: expected one source anchor, found {count}: {old[:100]}")
+              return s.replace(old,new,1)
+          # 1.6x playable world with a camera that follows the player.
+          s=replace_once("let W=800,H=500,player=null,enemies=[]","let W=800,H=500,VIEW_W=800,VIEW_H=500,MAP_SCALE=1.6,cameraX=0,cameraY=0,player=null,enemies=[]","world dimensions")
+          resize_code="function resize(){const r=canvas.getBoundingClientRect();const cssW=Math.max(1,r.width),cssH=Math.max(1,r.height);VIEW_H=1080;VIEW_W=VIEW_H*(cssW/cssH);H=VIEW_H*MAP_SCALE;W=VIEW_W*MAP_SCALE;canvas.width=Math.max(1,Math.round(VIEW_W*renderQuality/1080));canvas.height=renderQuality;ctx.setTransform(canvas.width/VIEW_W,0,0,canvas.height/VIEW_H,0,0);ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality=renderQuality>=1080?'high':'medium';terrainCache=null;}"
+          s,n=re.subn(r"function resize\(\)\{.*?\}",resize_code,s,count=1)
+          if n!=1: raise SystemExit("Could not safely replace resize() for the larger world.")
+          # Each enemy is tied to its own crystal; match hero movement attributes.
+          s=replace_once("teamName:'独立势力'+(k+2),color:","teamName:'独立势力'+(k+2),teamId:k+1,color:","enemy team IDs")
+          s=replace_once("spd:Math.max(1.5,h.spd*.72),attackCd:0","spd:h.spd,attackCd:0","enemy hero speed")
+          s=replace_once("$('modeHint').textContent='摧毁任意一座敌方水晶即可获胜；每座水晶前有三座防御塔。'","$('modeHint').textContent='摧毁其余四方的全部水晶才能获胜；英雄阵亡后按递增时间复活，水晶被摧毁后不能复活。'","crystal mode rules")
+          # Include hostile summoned minions and enemy lane soldiers in melee targeting.
+          structure_anchor="function nearestStructure(){let choices=[...towers.filter(t=>t.alive&&t.base.alive&&t.base.owner!==player),...bases.filter(b=>b.alive&&b.owner!==player&&!towers.some(t=>t.id===b.id&&t.alive))];return choices.sort((a,b)=>dist(player,a)-dist(player,b))[0]}"
+          structure_helper=structure_anchor+"\nfunction nearestEnemyMinion(){const units=[...enemyMinions.filter(m=>m.hp>0).map(m=>{m._targetKind='enemyMinion';return m}),...laneUnits.filter(u=>!u.dead&&u.hp>0&&u.owner!==0).map(u=>{u._targetKind='laneUnit';return u})];return units.sort((a,b)=>dist(player,a)-dist(player,b))[0]}\nfunction checkCrystalResult(){if(gameMode!=='crystal'||gameOver)return;const home=bases.find(b=>b.id===0),enemyBases=bases.filter(b=>b.id!==0);if(home&&!home.alive){running=false;gameOver=true;$('phase').textContent='失败';say('己方水晶已被摧毁！无法复活，战斗失败。')}else if(enemyBases.length===4&&enemyBases.every(b=>!b.alive)){running=false;gameOver=true;$('phase').textContent='胜利';say('胜利！其余四方的全部水晶均已摧毁！')}}"
+          s=replace_once(structure_anchor,structure_helper,"combat helper insertion")
+          s=replace_once("let heroTarget=nearest(),structure=nearestStructure();\n let t=(heroTarget&&dist(player,heroTarget)<115)?heroTarget:structure;","let heroTarget=nearest(),structure=nearestStructure(),minionTarget=nearestEnemyMinion();\n let t=[heroTarget,minionTarget,structure].filter(Boolean).sort((a,b)=>dist(player,a)-dist(player,b))[0];","melee target selection")
+          s=replace_once("let isHero=!!t.hero,range=isHero?(heroIndex===2?70:54):58;","let isHero=!!t.hero,isMinion=!!t._targetKind,range=isHero?(heroIndex===2?70:54):(isMinion?52:58);","melee target range")
+          old_death="if(t.hp<=0){t.hp=0;setAnim(t,'death',.65);vfxBurst(t.x,t.y,isHero?'#ffe08a':'#8bd5ff',1.25);if(isHero){say('击败 '+t.name+'！');}else if(t.base){t.alive=false;say('敌方防御塔被摧毁！剩余防御塔仍保护水晶。')}else{t.alive=false;if(gameMode==='crystal'){running=false;gameOver=true;$('phase').textContent='胜利';say('水晶摧毁！你获得胜利！')}else{let owner=t.owner;if(owner!==player){let en=enemies.find(e=>e===owner);if(en)en.hp=0;}say('敌方基地被摧毁！该势力淘汰。')}}}"
+          new_death="if(t.hp<=0){t.hp=0;if(t._targetKind==='laneUnit'){t.dead=true;say('击败敌方兵线小兵！')}else if(t._targetKind==='enemyMinion'){say('击败敌方召唤小兵！')}else{setAnim(t,'death',.65);vfxBurst(t.x,t.y,isHero?'#ffe08a':'#8bd5ff',1.25);if(isHero){say('击败 '+t.name+'！')}else if(t.base){t.alive=false;say('敌方防御塔被摧毁！剩余防御塔仍保护水晶。')}else{t.alive=false;if(gameMode==='crystal'){checkCrystalResult();say('水晶被摧毁！还剩 '+bases.filter(b=>b.id!==0&&b.alive).length+' 座敌方水晶。')}else{let owner=t.owner;if(owner!==player){let en=enemies.find(e=>e===owner);if(en)en.hp=0;}say('敌方基地被摧毁！该势力淘汰。')}}}delete t._targetKind;}"
+          s=replace_once(old_death,new_death,"melee death handling")
+          s=replace_once("if(!running||paused||!player||player.attackCd>0||ceasefire>0)return;","if(!running||paused||!player||player.hp<=0||player.attackCd>0||ceasefire>0)return;","dead player attack guard")
+          s=replace_once("function skill(n){if(!running||paused||!player)return;","function skill(n){if(!running||paused||!player||player.hp<=0)return;","dead player skill guard")
+          s=replace_once("enemyMinions.push({x:e.x+(Math.random()-.5)*34,y:e.y+(Math.random()-.5)*34,hp:75,max:75,atk:12,cd:.5})","enemyMinions.push({x:e.x+(Math.random()-.5)*34,y:e.y+(Math.random()-.5)*34,hp:75,max:75,atk:12,cd:.5,owner:e})","enemy minion owner")
+          # Remove the screen-wide white flash and the simulation freeze; keep localized impact effects.
+          s=replace_once("if(hitFlash>0){ctx.fillStyle='rgba(255,245,220,'+Math.min(.13,hitFlash*.55)+')';ctx.fillRect(0,0,W,H)}","","screen flash")
+          s=replace_once("if(hitStop>0){hitStop=Math.max(0,hitStop-dt);return;}elapsed+=dt;","if(hitStop>0)hitStop=Math.max(0,hitStop-dt);elapsed+=dt;","combat frame freeze")
+          # Equalize AI hero travel speed with the selected hero's actual speed stat.
+          s=replace_once("let sp=e.slow>0?12:21;","let sp=e.slow>0?e.spd*38:e.spd*75;","AI movement")
+          old_move="player.x=Math.max(18,Math.min(W-18,player.x+joy.x*player.spd*(1+moveBonus)*75*dt));player.y=Math.max(18,Math.min(H-18,player.y+joy.y*player.spd*(1+moveBonus)*75*dt));if(Math.hypot(joy.x,joy.y)>.1)player.angle=Math.atan2(joy.y,joy.x);"
+          new_move="if(player.hp>0){player.x=Math.max(18,Math.min(W-18,player.x+joy.x*player.spd*(1+moveBonus)*75*dt));player.y=Math.max(18,Math.min(H-18,player.y+joy.y*player.spd*(1+moveBonus)*75*dt));if(Math.hypot(joy.x,joy.y)>.1)player.angle=Math.atan2(joy.y,joy.x);}"
+          s=replace_once(old_move,new_move,"player dead movement gate")
+          # Crystal-mode respawns: 4 seconds initially, +3 seconds for every subsequent death.
+          old_lane="if(own===player){player.hp=0;running=false;gameOver=true;$('phase').textContent='失败';say(gameMode==='crystal'?'己方水晶被摧毁！战斗失败。':'己方基地被摧毁！战斗失败。')}else{let en=enemies.find(e=>e===own);if(en)en.hp=0;if(gameMode==='crystal'){running=false;gameOver=true;$('phase').textContent='胜利';say('胜利！你摧毁了'+target.name+'，敌方水晶已被击破！')}else{say(target.name+'被摧毁，该势力淘汰！')}}"
+          new_lane="if(own===player){player.hp=0;if(gameMode!=='crystal'){running=false;gameOver=true;$('phase').textContent='失败';say('己方基地被摧毁！战斗失败。')}else say('己方水晶被摧毁！')}else{let en=enemies.find(e=>e===own);if(en&&gameMode!=='crystal')en.hp=0;if(gameMode==='crystal')say('敌方水晶被摧毁！还剩 '+bases.filter(b=>b.id!==0&&b.alive).length+' 座。');else say(target.name+'被摧毁，该势力淘汰！')}"
+          s=replace_once(old_lane,new_lane,"lane unit crystal handling")
+          s=replace_once("if(b.target.base)say('敌方防御塔被摧毁！');else say('敌方基地被摧毁！')","if(b.target.base)say('敌方防御塔被摧毁！');else say(gameMode==='crystal'?'敌方水晶被摧毁！':'敌方基地被摧毁！')","projectile crystal handling")
+          old_ai="enemies.forEach(e=>{e.stun=Math.max(0,(e.stun||0)-dt);"
+          new_ai="enemies.forEach(e=>{if(e.hp<=0){if(gameMode==='crystal'){const home=bases.find(b=>b.id===e.teamId);if(home&&home.alive&&!e.respawnBlocked){if(!e.deadHandled){e.deaths=(e.deaths||0)+1;e.respawnTimer=4+(e.deaths-1)*3;e.deadHandled=true;e.animState='death';say(e.name+'阵亡，'+e.respawnTimer.toFixed(0)+'秒后复活。')}e.respawnTimer=Math.max(0,e.respawnTimer-dt);if(e.respawnTimer<=0){e.hp=e.max;e.x=home.x;e.y=home.y+Math.min(W,H)*.06;e.deadHandled=false;e.stun=1;say(e.name+'已复活！')}}else e.respawnBlocked=true;}return;}e.stun=Math.max(0,(e.stun||0)-dt);"
+          s=replace_once(old_ai,new_ai,"enemy respawn timer")
+          old_player_death="if(player.hp<=0&&heroIndex===0&&!revived){revived=true;player.max*=2;player.hp=player.max;shield=2;say('至高无上的民族：触发一次重生，生命上限翻倍。')}if(player.hp<=0&&heroIndex===7&&!revived){revived=true;player.hp=player.max*.4;shield=3;say('宫井洞的最后遇刺：触发濒死复起。')}if(player.hp<=0){player.hp=0;running=false;say('英雄阵亡，战斗结束。点击重新开始再战。');$('phase').textContent='失败'}"
+          new_player_death="if(gameMode==='crystal'&&player.hp<=0){if(!player.deadHandled){player.deaths=(player.deaths||0)+1;player.respawnTimer=4+(player.deaths-1)*3;player.deadHandled=true;say('你已阵亡，'+player.respawnTimer.toFixed(0)+'秒后复活。')}const home=bases.find(b=>b.id===0);if(!home||!home.alive){checkCrystalResult()}else{player.respawnTimer=Math.max(0,player.respawnTimer-dt);if(player.respawnTimer<=0&&!gameOver){player.hp=player.max;player.x=home.x;player.y=home.y+Math.min(W,H)*.06;player.deadHandled=false;shield=1.5;say('你已复活！')}}}if(gameMode!=='crystal'&&player.hp<=0&&heroIndex===0&&!revived){revived=true;player.max*=2;player.hp=player.max;shield=2;say('至高无上的民族：触发一次重生，生命上限翻倍。')}if(gameMode!=='crystal'&&player.hp<=0&&heroIndex===7&&!revived){revived=true;player.hp=player.max*.4;shield=3;say('宫井洞的最后遇刺：触发濒死复起。')}if(gameMode!=='crystal'&&player.hp<=0){player.hp=0;running=false;say('英雄阵亡，战斗结束。点击重新开始再战。');$('phase').textContent='失败'}"
+          s=replace_once(old_player_death,new_player_death,"player respawn timer")
+          s=replace_once("enemies=enemies.filter(e=>e.hp>0);if(gameMode==='elimination'&&enemies.length===0&&!gameOver)","if(gameMode==='elimination')enemies=enemies.filter(e=>e.hp>0);if(gameMode==='crystal')checkCrystalResult();if(gameMode==='elimination'&&enemies.length===0&&!gameOver)","crystal enemy retention")
+          s=replace_once("$('hptext').textContent=Math.ceil(player.hp)+'/'+Math.ceil(player.max);","$('hptext').textContent=player.hp>0?Math.ceil(player.hp)+'/'+Math.ceil(player.max):'复活 '+Math.ceil(player.respawnTimer||0)+'s';","player respawn HUD")
+          s=replace_once("if(!gameOver&&running)$('phase').textContent='五方混战 · 存活 '+(enemies.length+(player.hp>0?1:0))+'/5';","if(!gameOver&&running)$('phase').textContent=gameMode==='crystal'?'水晶战 · 敌方水晶 '+bases.filter(b=>b.id!==0&&b.alive).length+'/4':'五方混战 · 存活 '+(enemies.filter(e=>e.hp>0).length+(player.hp>0?1:0))+'/5';","crystal HUD")
+          # Camera follows the player through a 1.6x larger world; no global camera shake.
+          old_draw="function draw(){ctx.clearRect(0,0,W,H);ctx.save();if(shake>.1)ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);drawTerrain();"
+          new_draw="function draw(){ctx.clearRect(0,0,VIEW_W,VIEW_H);if(player){cameraX=Math.max(0,Math.min(W-VIEW_W,player.x-VIEW_W*.5));cameraY=Math.max(0,Math.min(H-VIEW_H,player.y-VIEW_H*.5));}ctx.save();ctx.translate(-cameraX,-cameraY);drawTerrain();"
+          s=replace_once(old_draw,new_draw,"camera follow")
+          s=replace_once("ctx.fillText('FIVE-WAY FREE FOR ALL · 五方独立混战',W/2,22)","ctx.fillText('FIVE-WAY FREE FOR ALL · 五方独立混战',cameraX+VIEW_W/2,cameraY+22)","camera title")
+          old_enemy_draw="for(const e of enemies){let eh=heroes[e.heroIndex];drawFighter(e.x,e.y,e.r+2,eh?.portrait,e.color||'#9b5360',e.name,e.heroIndex||0,e);bar(e.x-23,e.y-29,46,5,e.hp/e.max,'#45e083');ctx.fillStyle='#fff';ctx.font='10px sans-serif';ctx.textAlign='center';ctx.fillText(e.name,e.x,e.y-34)}"
+          new_enemy_draw="for(const e of enemies){if(e.hp>0){let eh=heroes[e.heroIndex];drawFighter(e.x,e.y,e.r+2,eh?.portrait,e.color||'#9b5360',e.name,e.heroIndex||0,e);bar(e.x-23,e.y-29,46,5,e.hp/e.max,'#45e083');ctx.fillStyle='#fff';ctx.font='10px sans-serif';ctx.textAlign='center';ctx.fillText(e.name,e.x,e.y-34)}else if(gameMode==='crystal'&&!e.respawnBlocked){ctx.fillStyle='#ffe6a3';ctx.font='bold 11px sans-serif';ctx.textAlign='center';ctx.fillText('复活 '+Math.ceil(e.respawnTimer||0)+'s',e.x,e.y)}}"
+          s=replace_once(old_enemy_draw,new_enemy_draw,"enemy respawn display")
+          s=replace_once("摧毁任意敌方水晶获胜。","摧毁其余四方的全部水晶才能获胜。","crystal instructions")
+          p.write_text(s,encoding="utf-8")
+          print("Applied minion combat, smooth VFX, crystal respawns/objectives, balanced AI speed, and 1.6x camera-following world.")
           p.write_text(s,encoding="utf-8")
           p.write_text(s,encoding="utf-8")
           print("Replaced old terrain with isolated offscreen five-lane map renderer.")
@@ -150,6 +209,21 @@ jobs:
           grep -q 'ctx.drawImage(terrainCache,0,0,W,H)' work/history-moba-android-project/app/src/main/assets/index.html
           grep -q "player={x:W\*.5,y:H\*.13,r:15" work/history-moba-android-project/app/src/main/assets/index.html
           grep -q '正在铺设五方战场' work/history-moba-android-project/app/src/main/assets/index.html
+          grep -q 'function nearestEnemyMinion' work/history-moba-android-project/app/src/main/assets/index.html
+          grep -q 'function checkCrystalResult' work/history-moba-android-project/app/src/main/assets/index.html
+          grep -q 'MAP_SCALE=1.6' work/history-moba-android-project/app/src/main/assets/index.html
+          grep -q 'respawnTimer=4+(player.deaths-1)*3' work/history-moba-android-project/app/src/main/assets/index.html
+      - name: Validate game JavaScript
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          html=Path("work/history-moba-android-project/app/src/main/assets/index.html").read_text(encoding="utf-8")
+          m=re.search(r"<script>(.*?)</script>",html,re.S)
+          if not m: raise SystemExit("Game script not found")
+          Path("/tmp/moba-game.js").write_text(m.group(1),encoding="utf-8")
+          PY
+          node --check /tmp/moba-game.js
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
