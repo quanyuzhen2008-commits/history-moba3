@@ -16,7 +16,7 @@ jobs:
         run: |
           unzip -q moba-v010.zip -d work
           test -f work/history-moba-android-project/app/src/main/assets/index.html
-      - name: Fix Android canvas startup and add short map warm-up
+      - name: Optimize v0.10 rendering, startup and mobile performance
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -24,9 +24,24 @@ jobs:
           s = p.read_text(encoding="utf-8")
           patches = [
             (
+              "let targetFps=60,renderQuality=1080,lastRender=0",
+              "let targetFps=60,renderQuality=720,lastRender=0"
+            ),
+            (
+              "renderQuality=[480,720,1080].includes(saved.quality)?saved.quality:1080",
+              "renderQuality=[480,720,1080].includes(saved.quality)?saved.quality:720"
+            ),
+            (
+              "const canvas=document.getElementById('arena'),ctx=canvas.getContext('2d');",
+              "const canvas=document.getElementById('arena'),ctx=canvas.getContext('2d',{alpha:false,desynchronized:true});let terrainCache=null;"
+            ),
+            (
+              "canvas.height=renderQuality;ctx.setTransform",
+              "canvas.height=renderQuality;terrainCache=null;ctx.setTransform"
+            ),
+            (
               "if(window.visualViewport)visualViewport.addEventListener('resize',resize);resize();",
               """if(window.visualViewport)visualViewport.addEventListener('resize',resize);
-          // Let Android WebView finish its first layout before the battle begins.
           resize();
           requestAnimationFrame(()=>{resize();requestAnimationFrame(resize)});
           if(window.ResizeObserver){const canvasSizeObserver=new ResizeObserver(()=>resize());canvasSizeObserver.observe(canvas)}"""
@@ -36,13 +51,36 @@ jobs:
               "let running=false,paused=false,started=0,last=0,elapsed=0,mapReadyAt=0,joy="
             ),
             (
+              "function drawTerrain(){",
+              """function drawTerrain(){
+           // Reuse a static terrain bitmap instead of rebuilding hundreds of details every frame.
+           if(terrainCache&&terrainCache.width===canvas.width&&terrainCache.height===canvas.height){
+             ctx.drawImage(terrainCache,0,0,W,H);return;
+           }"""
+            ),
+            (
+              "\n}\n\nfunction draw(){",
+              """
+           // Cache the completed terrain pass for subsequent frames.
+           terrainCache=document.createElement('canvas');
+           terrainCache.width=canvas.width;terrainCache.height=canvas.height;
+           terrainCache.getContext('2d').drawImage(canvas,0,0);
+          }
+
+          function draw(){"""
+            ),
+            (
+              "const base=renderQuality>=1080?480:renderQuality>=720?320:190;",
+              "const base=renderQuality>=1080?300:renderQuality>=720?190:110;"
+            ),
+            (
               "started=performance.now();running=true;paused=false;",
               "started=performance.now();running=false;mapReadyAt=performance.now()+1400;paused=false;"
             ),
             (
               "drawTerrain();ctx.fillStyle='#fff';",
               """drawTerrain();
-          if(mapReadyAt){ctx.save();ctx.fillStyle='rgba(8,18,30,.78)';ctx.fillRect(W*.5-125, H*.5-28, 250, 56);ctx.strokeStyle='#75c9df';ctx.lineWidth=2;ctx.strokeRect(W*.5-125, H*.5-28, 250, 56);ctx.fillStyle='#fff';ctx.font='bold 17px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('正在生成战场地图…',W*.5,H*.5);ctx.restore();}
+          if(mapReadyAt){ctx.save();ctx.fillStyle='rgba(8,18,30,.82)';ctx.fillRect(W*.5-130,H*.5-28,260,56);ctx.strokeStyle='#75c9df';ctx.lineWidth=2;ctx.strokeRect(W*.5-130,H*.5-28,260,56);ctx.fillStyle='#fff';ctx.font='bold 17px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('正在生成战场地图…',W*.5,H*.5);ctx.restore();}
           ctx.fillStyle='#fff';"""
             ),
             (
@@ -52,13 +90,14 @@ jobs:
           ]
           for old, new in patches:
               if old not in s:
-                  raise SystemExit("Patch anchor not found: " + old[:90])
+                  raise SystemExit("Patch anchor not found: " + old[:100])
               s = s.replace(old, new, 1)
           p.write_text(s, encoding="utf-8")
-          print("Applied canvas resize, 1.4s map warm-up, loading overlay, and delayed battle start.")
+          print("Applied mobile render cache, 720p default, particle budget, WebView resize and 1.4s map warm-up.")
           PY
+          grep -q 'terrainCache' work/history-moba-android-project/app/src/main/assets/index.html
+          grep -q 'renderQuality=720' work/history-moba-android-project/app/src/main/assets/index.html
           grep -q 'mapReadyAt=performance.now()+1400' work/history-moba-android-project/app/src/main/assets/index.html
-          grep -q '正在生成战场地图' work/history-moba-android-project/app/src/main/assets/index.html
           grep -q 'canvasSizeObserver' work/history-moba-android-project/app/src/main/assets/index.html
       - name: Set up JDK 17
         uses: actions/setup-java@v4
