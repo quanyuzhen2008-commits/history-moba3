@@ -431,7 +431,7 @@ jobs:
             if n!=1: raise SystemExit(f"{label}: expected one anchor, found {n}")
             s=s.replace(old,new,1)
           # Improve hero movement slightly without touching animation timing.
-          s,n=re.subn(r"(\\bspd\\s*:\\s*)(\\d+(?:\\.\\d+)?)",
+          s,n=re.subn(r"(\bspd\s*:\s*)(\d+(?:\.\d+)?)",
             lambda m:m.group(1)+str(round(float(m.group(2))*.94,3)),s)
           if n<5: raise SystemExit(f"Expected at least five hero speed stats, changed {n}")
           # Raise tower durability, and apply a one-time 8% damage increase to tower attack stats.
@@ -476,7 +476,7 @@ jobs:
             }
           }
           """
-          once("function drawSkillVisuals(){",premium+"\\nfunction drawSkillVisuals(){","premium VFX renderer")
+          once("function drawSkillVisuals(){",premium+"\nfunction drawSkillVisuals(){","premium VFX renderer")
           once("drawSkillVisuals();for(const p of particles)","drawSkillVisuals();drawPremiumSkillEdges();for(const p of particles)","premium VFX pass")
           # Reduce worst-case skill burst cost while keeping the detailed shapes intact.
           once("if(skillVisuals.length>46)skillVisuals.splice(0,skillVisuals.length-46);",
