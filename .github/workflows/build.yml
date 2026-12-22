@@ -204,7 +204,7 @@ jobs:
           PY
           grep -q 'Five visible base platforms' work/history-moba-android-project/app/src/main/assets/index.html
           grep -Fq 'return{x:W*(.5+.37*Math.cos(a)),y:H*(.5+.37*Math.sin(a))}' work/history-moba-android-project/app/src/main/assets/index.html
-          grep -q 'ctx.setTransform(canvas.width/W,0,0,canvas.height/H,0,0)' work/history-moba-android-project/app/src/main/assets/index.html
+          grep -q 'ctx.setTransform(canvas.width/VIEW_W,0,0,canvas.height/VIEW_H,0,0)' work/history-moba-android-project/app/src/main/assets/index.html
           grep -q 'function drawTerrain()' work/history-moba-android-project/app/src/main/assets/index.html
           grep -q 'ctx.drawImage(terrainCache,0,0,W,H)' work/history-moba-android-project/app/src/main/assets/index.html
           grep -q "player={x:W\*.5,y:H\*.13,r:15" work/history-moba-android-project/app/src/main/assets/index.html
