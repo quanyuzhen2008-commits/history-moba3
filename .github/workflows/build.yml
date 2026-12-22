@@ -493,6 +493,47 @@ jobs:
           print("Enhanced VFX geometry, tower durability/damage and hero movement tuning applied.")
           PY
           node --check /tmp/moba-v010-final.js
+      - name: Rebuild single-viewport canvas compositor and guard map tiling
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path("work/history-moba-android-project/app/src/main/assets/index.html")
+          s=p.read_text(encoding="utf-8")
+          # Remove any accidental duplicate arena canvases before the game captures its drawing context.
+          anchor="const canvas=document.getElementById('arena'),ctx=canvas.getContext('2d',{alpha:false});let terrainCache=null;"
+          if s.count(anchor)!=1: raise SystemExit("Expected exactly one arena canvas/context initialization.")
+          s=s.replace(anchor,anchor+"const arenaNodes=document.querySelectorAll('canvas#arena');for(let i=1;i<arenaNodes.length;i++)arenaNodes[i].remove();",1)
+          # Re-establish the device-to-viewport transform every frame and clip all world drawing
+          # to one viewport. This prevents stale transforms from multiplying the visible world.
+          old="function draw(){ctx.clearRect(0,0,VIEW_W,VIEW_H);if(player){cameraX=Math.max(0,Math.min(W-VIEW_W,player.x-VIEW_W*.5));cameraY=Math.max(0,Math.min(H-VIEW_H,player.y-VIEW_H*.5));}ctx.save();ctx.translate(-cameraX,-cameraY);drawTerrain();"
+          new="function draw(){ctx.setTransform(canvas.width/VIEW_W,0,0,canvas.height/VIEW_H,0,0);ctx.clearRect(0,0,VIEW_W,VIEW_H);if(player){cameraX=Math.max(0,Math.min(W-VIEW_W,player.x-VIEW_W*.5));cameraY=Math.max(0,Math.min(H-VIEW_H,player.y-VIEW_H*.5));}ctx.save();ctx.beginPath();ctx.rect(0,0,VIEW_W,VIEW_H);ctx.clip();ctx.translate(-cameraX,-cameraY);drawTerrain();"
+          if s.count(old)!=1: raise SystemExit("Expected one camera draw entry; refusing an ambiguous canvas patch.")
+          s=s.replace(old,new,1)
+          # The offscreen terrain is a single bitmap. Explicitly crop one camera window; never tile it.
+          crop="const sx=terrainCache.width/W,sy=terrainCache.height/H;ctx.save();ctx.drawImage(terrainCache,cameraX*sx,cameraY*sy,VIEW_W*sx,VIEW_H*sy,cameraX,cameraY,VIEW_W,VIEW_H);ctx.restore();"
+          if s.count(crop)!=1: raise SystemExit("Expected exactly one single-window terrain blit.")
+          # Canvas CSS must not repeat a background texture around the actual rendered frame.
+          style_end=s.rfind("</style>")
+          if style_end<0: raise SystemExit("Stylesheet closing tag missing.")
+          css="\n#arena{display:block;width:100%;height:100%;background-repeat:no-repeat!important;background-size:100% 100%!important;}\n"
+          s=s[:style_end]+css+s[style_end:]
+          p.write_text(s,encoding="utf-8")
+          # Static regression checks for the exact failure seen in the screenshot.
+          if len(re.findall(r'<canvas\\b[^>]*id=[\"\\']arena[\"\\']',s,re.I))!=1:
+            raise SystemExit("Arena canvas must exist exactly once in the HTML.")
+          m=re.search(r"<script>(.*?)</script>",s,re.S)
+          if not m: raise SystemExit("Game script missing")
+          js=m.group(1)
+          if js.count("drawTerrain();")!=1: raise SystemExit("Terrain must be drawn once per scene frame.")
+          if "ctx.setTransform(canvas.width/VIEW_W,0,0,canvas.height/VIEW_H,0,0);ctx.clearRect(0,0,VIEW_W,VIEW_H)" not in js:
+            raise SystemExit("Viewport transform reset missing.")
+          if "ctx.rect(0,0,VIEW_W,VIEW_H);ctx.clip();ctx.translate(-cameraX,-cameraY)" not in js:
+            raise SystemExit("Viewport clip missing.")
+          Path("/tmp/moba-compositor.js").write_text(js,encoding="utf-8")
+          print("Single arena canvas, one terrain blit, explicit viewport transform reset and clipping verified.")
+          PY
+          node --check /tmp/moba-compositor.js
       - name: Validate game JavaScript
         run: |
           python3 - <<'PY'
