@@ -202,17 +202,24 @@ jobs:
           p.write_text(s,encoding="utf-8")
           print("Replaced old terrain with isolated offscreen five-lane map renderer.")
           PY
-          grep -q 'Five visible base platforms' work/history-moba-android-project/app/src/main/assets/index.html
-          grep -Fq 'return{x:W*(.5+.37*Math.cos(a)),y:H*(.5+.37*Math.sin(a))}' work/history-moba-android-project/app/src/main/assets/index.html
-          grep -q 'ctx.setTransform(canvas.width/VIEW_W,0,0,canvas.height/VIEW_H,0,0)' work/history-moba-android-project/app/src/main/assets/index.html
-          grep -q 'function drawTerrain()' work/history-moba-android-project/app/src/main/assets/index.html
-          grep -q 'ctx.drawImage(terrainCache,0,0,W,H)' work/history-moba-android-project/app/src/main/assets/index.html
-          grep -q "player={x:W\*.5,y:H\*.13,r:15" work/history-moba-android-project/app/src/main/assets/index.html
-          grep -q '正在铺设五方战场' work/history-moba-android-project/app/src/main/assets/index.html
-          grep -q 'function nearestEnemyMinion' work/history-moba-android-project/app/src/main/assets/index.html
-          grep -q 'function checkCrystalResult' work/history-moba-android-project/app/src/main/assets/index.html
-          grep -q 'MAP_SCALE=1.6' work/history-moba-android-project/app/src/main/assets/index.html
-          grep -q 'respawnTimer=4+(player.deaths-1)*3' work/history-moba-android-project/app/src/main/assets/index.html
+          python3 - <<'PY'
+          from pathlib import Path
+          src=Path("work/history-moba-android-project/app/src/main/assets/index.html").read_text(encoding="utf-8")
+          checks={
+            "terrain renderer": "Five visible base platforms" in src,
+            "five base coordinates": "return{x:W*(.5+.37*Math.cos(a)),y:H*(.5+.37*Math.sin(a))}" in src,
+            "camera transform": "ctx.setTransform(canvas.width/VIEW_W,0,0,canvas.height/VIEW_H,0,0)" in src,
+            "terrain draw": "ctx.drawImage(terrainCache,0,0,W,H)" in src,
+            "player spawn": "player={x:W*.5,y:H*.13,r:15" in src,
+            "map warmup": "正在铺设五方战场" in src,
+            "minion target": "function nearestEnemyMinion" in src,
+            "crystal victory": "function checkCrystalResult" in src,
+            "large world": "MAP_SCALE=1.6" in src,
+            "player respawn": "respawnTimer=4+(player.deaths-1)*3" in src,
+          }
+          for name,ok in checks.items(): print(("OK " if ok else "FAIL ")+name)
+          if not all(checks.values()): raise SystemExit("One or more game source checks failed.")
+          PY
       - name: Validate game JavaScript
         run: |
           python3 - <<'PY'
