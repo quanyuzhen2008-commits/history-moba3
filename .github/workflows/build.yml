@@ -29,7 +29,6 @@ jobs:
             ("renderQuality=[480,720,1080].includes(saved.quality)?saved.quality:1080", "renderQuality=[480,720,1080,1440].includes(saved.quality)?saved.quality:1440"),
             ("const canvas=document.getElementById('arena'),ctx=canvas.getContext('2d');", "const canvas=document.getElementById('arena'),ctx=canvas.getContext('2d',{alpha:false,desynchronized:true});let terrainCache=null;"),
             ("canvas.height=renderQuality;ctx.setTransform", "canvas.height=renderQuality;terrainCache=null;ctx.setTransform"),
-            ("ctx.drawImage(terrainCache,0,0,W,H);", "ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(terrainCache,0,0,canvas.width,canvas.height);ctx.restore();"),
             ("if(window.visualViewport)visualViewport.addEventListener('resize',resize);resize();", """if(window.visualViewport)visualViewport.addEventListener('resize',resize);
           resize();
           requestAnimationFrame(()=>{resize();requestAnimationFrame(resize)});
@@ -115,7 +114,7 @@ jobs:
               terrainCache=map;
             }
             // Draw the independent terrain bitmap onto the live battle canvas.
-            ctx.drawImage(terrainCache,0,0,W,H);
+            ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(terrainCache,0,0,canvas.width,canvas.height);ctx.restore();
           }
           """
           pattern=r"function drawTerrain\(\)\{.*?\n\}\n\nfunction draw\(\)"
