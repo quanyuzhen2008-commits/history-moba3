@@ -264,6 +264,7 @@ jobs:
           s=replace_once("pushEffect({x:player.x+Math.cos(a)*22,y:player.y+Math.sin(a)*22,r:42,color:'#fff0b0',life:.30,kind:'slash',angle:a});", "pushEffect({x:player.x+Math.cos(a)*22,y:player.y+Math.sin(a)*22,r:42,color:'#fff0b0',life:.30,kind:'slash',angle:a});skillVisuals.push({x:player.x+Math.cos(a)*25,y:player.y+Math.sin(a)*25,r:42,kind:'blade',color:'#fff0b0',white:'#ffffff',angle:a,age:0,life:.24,scale:1});", "directional melee blade")
           # The impact is carried by a shaped flash; remove the old random confetti bursts.
           s=s.replace("burst(x,y,color,20,6.8);burst(x,y,'#fff4d6',9,4.2);","")
+          s=s.replace("burst(x,y,p,18,5.8);","")
           s=s.replace("for(let i=0;i<4&&particles.length<particleLimit();i++){let a=i*Math.PI/2+.35,v=3.5+Math.random()*2.2,life=.22+Math.random()*.12;particles.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life,max:life,r:2.2+Math.random()*1.5,color:'#fff1c9',spin:.4,gravity:.01,glow:18})}","")
           s=s.replace("for(let i=0;i<6&&particles.length<particleLimit();i++){let a=Math.random()*Math.PI*2,v=1.8+Math.random()*3.2,life=.18+Math.random()*.2;particles.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life,max:life,r:1.1+Math.random()*1.8,color:i%2?'#fff2c9':color,spin:.65,gravity:.045,glow:10})}","")
           # drawSkillVisuals is already defined in the dedicated VFX block above.
