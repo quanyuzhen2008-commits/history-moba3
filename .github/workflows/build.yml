@@ -476,7 +476,9 @@ jobs:
             }
           }
           """
-          once("function drawSkillVisuals(){",premium+"\nfunction drawSkillVisuals(){","premium VFX renderer")
+          idx=s.rfind("function drawSkillVisuals(){")
+          if idx<0: raise SystemExit("Skill renderer anchor missing")
+          s=s[:idx]+premium+"\n"+s[idx:]
           once("drawSkillVisuals();for(const p of particles)","drawSkillVisuals();drawPremiumSkillEdges();for(const p of particles)","premium VFX pass")
           # Reduce worst-case skill burst cost while keeping the detailed shapes intact.
           once("if(skillVisuals.length>46)skillVisuals.splice(0,skillVisuals.length-46);",
