@@ -520,7 +520,7 @@ jobs:
           s=s[:style_end]+css+s[style_end:]
           p.write_text(s,encoding="utf-8")
           # Static regression checks for the exact failure seen in the screenshot.
-          if len(re.findall(r'<canvas\\b[^>]*id=[\"\\']arena[\"\\']',s,re.I))!=1:
+          if s.count('id="arena"')+s.count("id='arena'")!=1:
             raise SystemExit("Arena canvas must exist exactly once in the HTML.")
           m=re.search(r"<script>(.*?)</script>",s,re.S)
           if not m: raise SystemExit("Game script missing")
